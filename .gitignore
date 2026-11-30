@@ -33,3 +33,6 @@ ENV/
 .DS_Store
 # Claude
 Claude outputs/
+
+# schedule watcher
+data/schedule_watch/
