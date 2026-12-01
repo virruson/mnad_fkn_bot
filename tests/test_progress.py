@@ -170,6 +170,47 @@ def test_digest_skips_done_and_its_hard_deadline():
     assert without_done(all_dl, [HW2, HW1]) == [d for d in all_dl if d not in (HW1, HW2, PMO_DL[1], hard2)]
 
 
+def test_ai_agents_formula_with_activity_and_optional_exam():
+    from bot.services.deadlines import TBD_DATE
+
+    weights = P.parse_weights({'project': 0.6, 'exam': 0.4, 'activity': 0.2,
+                               'cap:total': 10, 'optional:exam': 1})
+    assert P.weights_sum_ok(weights)
+    assert not P.weights_sum_ok({'project': 0.6, 'exam': 0.4, 'activity': 0.2})
+    subject = NS(id=6, name='Разработка ИИ-агентов', short_name='ИИ-агенты',
+                 grading_formula='min(10, 0.6·П + 0.4·Э + 0.2·А)', grading_weights=weights)
+    project = dl(subject, 'project', 'Сдача проекта', (12, 25))
+    exam = dl(subject, 'exam', 'По желанию', (12, 26))
+    activity = dl(subject, 'activity', 'Активность на занятиях', (12, 31))
+    activity.due_date = TBD_DATE
+    deadlines = [project, exam, activity]
+    marks = {project.id: mark(8), activity.id: mark(9)}
+
+    score = P.compute(weights, deadlines, marks)
+    assert (score.accum, score.max_accum, score.total) == (Decimal('6.6'), Decimal('8'), Decimal('6.6'))
+    assert 'Активность на занятиях · без срока' not in P.render_subject_screen(subject, deadlines, marks)
+    assert 'Активность на занятиях' in P.render_subject_screen(subject, deadlines, marks)
+    assert 'дата уточняется' not in P.render_subject_screen(subject, deadlines, marks)
+    assert '☐ По желанию · 26.12' in P.render_subject_screen(subject, deadlines, marks)
+    assert '<b>Итог без экзамена: 6.60</b>' in P.render_subject_screen(subject, deadlines, marks)
+    assert any('Активность' in text for row in P.activity_buttons(deadlines, marks) for text, _ in row)
+    assert P.compute(weights, deadlines, {**marks, exam.id: mark(5)}).total == Decimal('8.6')
+    assert P.compute(weights, deadlines, {d.id: mark(10) for d in deadlines}).total == Decimal('10')
+
+
+def test_ai_agents_config_follows_course_rules():
+    import json
+
+    config = json.loads((Path(__file__).resolve().parents[1] / 'scripts/deadlines.json').read_text())
+    subject = next(s for s in config['subjects'] if s['name'] == 'Разработка ИИ-агентов')
+    assert P.parse_weights(subject['weights']) == {'project': 0.6, 'exam': 0.4, 'activity': 0.2,
+                                                   'cap:total': 10, 'optional:exam': 1}
+    own = {d['type']: d for d in config['deadlines'] if d['subject'] == subject['name']}
+    assert (own['Проект']['date'], own['Проект']['time']) == ('25.12.2026', '23:59')
+    assert (own['Экзамен']['date'], own['Экзамен']['title']) == ('26.12.2026', 'По желанию')
+    assert own['Активность']['date'] == 'без срока'
+
+
 if __name__ == '__main__':
     for name, fn in list(globals().items()):
         if name.startswith('test_'):

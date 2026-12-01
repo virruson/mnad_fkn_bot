@@ -30,11 +30,13 @@ type — ДЗ / Квиз / КВИЗ/КР / КР / Экзамен / Этап / П
 WARNING, запись пропускается. Предмета нет в расписании (ВКР) — в "subjects"
 указать "create": true, тогда он будет создан.
 
-weights — веса для накопа в «📈 Мой прогресс»: ключи — типы hw | quiz | test | project | exam
+weights — веса для накопа в «📈 Мой прогресс»: ключи — типы hw | quiz | test | project | exam | activity
 или одна активность «<тип>:<название>» ("hw:№1"); сумма 1.0. В Google Sheet — колонка «Веса»
 вкладки «Формулы»: hw=0.5; quiz=0.2; exam=0.3. Пусто — веса в БД не меняются.
 Правила курса там же (в сумму 1.0 не входят): "bonus:hw": 1 — бонусы ДЗ в числитель, не в знаменатель;
 "cap:hw": 12 — потолок ДЗ; "cap:total": 10 — потолок итога (так устроена формула DL).
+Активность может иметь вес сверх основных 1.0 при наличии cap:total. Тип «Активность»
+с датой «без срока» показывается только в прогрессе.
 progress — роль строки в прогрессе: пусто (обычная активность), bonus (вне накопа), hidden
 (не показывать: жёсткие сроки, пересдачи). В Google Sheet — колонка «Прогресс» вкладки «Дедлайны».
 Карточка дедлайнов, утренняя рассылка и график это поле не учитывают.
@@ -73,7 +75,7 @@ from bot.services.progress import parse_weights, weights_sum_ok
 from bot.services.deadlines import TBD_DATE
 
 KINDS = {'дз': 'hw', 'квиз': 'quiz', 'квиз/кр': 'quiz', 'кр': 'test', 'экзамен': 'exam', 'экз': 'exam',
-         'этап': 'milestone', 'проект': 'project'}
+         'этап': 'milestone', 'проект': 'project', 'активность': 'activity'}
 ROLES = {'': 'item', 'item': 'item', 'bonus': 'bonus', 'hidden': 'hidden'}
 ROLE_HINTS = ('жёсткий', 'жесткий', 'пересдача', 'бонус')  # у обычной активности такого быть не должно
 TAB_DEADLINES, TAB_FORMULAS, TAB_MODULES = "Дедлайны", "Формулы", "Модули"
@@ -248,7 +250,7 @@ class Importer:
                 else:
                     if not weights_sum_ok(weights):
                         self._note(f"{TAB_FORMULAS}!{i}",
-                                   f"{name}: сумма весов {sum(weights.values()):g}, а не 1.0 — веса не загружены")
+                                   f"{name}: основные веса должны давать 1.0; активность сверх нормы требует потолка итога — веса не загружены")
                     else:
                         values['grading_weights'] = weights
             if changes := self._apply(subject, values):
@@ -295,7 +297,7 @@ class Importer:
                 continue
             kind = KINDS.get(kind_raw.lower().replace(' ', ''))
             if kind is None:
-                self._warn(where, f"тип «{kind_raw}» — ожидается ДЗ, Квиз, КВИЗ/КР, КР, Экзамен, Этап или Проект")
+                self._warn(where, f"тип «{kind_raw}» — ожидается ДЗ, Квиз, КВИЗ/КР, КР, Экзамен, Этап, Проект или Активность")
                 continue
             role = ROLES.get(role_raw.lower())
             if role is None:
@@ -307,14 +309,20 @@ class Importer:
                 self._warn(where, "нет названия")
                 continue
             try:
-                due_date, due_time = parse_date(date_raw), parse_time(time_raw)
+                if kind == 'activity':
+                    if date_raw.lower() not in ('', 'без срока') or time_raw:
+                        raise ValueError('активность на занятиях не имеет дедлайна')
+                    due_date, due_time = TBD_DATE, None
+                else:
+                    due_date, due_time = parse_date(date_raw), parse_time(time_raw)
             except ValueError as e:
                 self._warn(where, e)
                 continue
 
-            when = f"дата уточняется: {note}" if due_date == TBD_DATE else f"{due_date:%d.%m.%Y}"
+            when = ('без срока' if kind == 'activity' else f"дата уточняется: {note}"
+                    if due_date == TBD_DATE else f"{due_date:%d.%m.%Y}")
             label = f"{name} · {kind_raw} {title} · {when}{f' {due_time:%H:%M}' if due_time else ''}"
-            if due_date == TBD_DATE and not note:
+            if due_date == TBD_DATE and not note and kind != 'activity':
                 self._note(where, f"«{title}»: дата уточняется, а текст срока (note) пустой")
             deadline = self.session.query(Deadline).filter_by(
                 subject_id=subject.id, kind=kind, title=title).first()

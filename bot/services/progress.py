@@ -19,11 +19,13 @@ from html import escape
 
 from bot.services.deadlines import KIND_BLOCKS, NO_INFO, display_name, due_at, format_due
 
-WEIGHT_KINDS = ('hw', 'quiz', 'test', 'project', 'exam')
-RULE_KEYS = ('bonus', 'cap')
-SHORT_KIND = {'hw': 'ДЗ', 'quiz': 'Квиз', 'test': 'КР', 'project': 'Проект', 'exam': 'Экзамен'}
-BLOCK_LABEL = {kind: label for kind, _, label in KIND_BLOCKS}
-KIND_ORDER = {kind: i for i, (kind, _, _) in enumerate(KIND_BLOCKS)}
+WEIGHT_KINDS = ('hw', 'quiz', 'test', 'project', 'exam', 'activity')
+RULE_KEYS = ('bonus', 'cap', 'optional')
+SHORT_KIND = {'hw': 'ДЗ', 'quiz': 'Квиз', 'test': 'КР', 'project': 'Проект', 'exam': 'Экзамен',
+              'activity': 'Активность'}
+PROGRESS_BLOCKS = (*KIND_BLOCKS[:-2], ('activity', '⭐', 'Активность'), *KIND_BLOCKS[-2:])
+BLOCK_LABEL = {kind: label for kind, _, label in PROGRESS_BLOCKS}
+KIND_ORDER = {kind: i for i, (kind, _, _) in enumerate(PROGRESS_BLOCKS)}
 GRADE_BUTTONS = ((4, 5, 6, 7), (8, 9, 10))
 BUTTON_LIMIT = 14
 MILESTONE_BUTTON_LIMIT = 28
@@ -37,6 +39,7 @@ EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿️‍]")
 #   "bonus:hw": 1   — бонусы этого типа идут в числитель, но не в знаменатель: (H1+H2+H3+B1+B2+B3)/3
 #   "cap:hw": 12    — потолок компонента: min(12, ДЗ)
 #   "cap:total": 10 — потолок итога: min(10, …)
+#   "optional:exam": 1 — экзамен необязателен, итог можно посчитать без оценки экзамена
 # Без этих ключей бонусы в накоп не входят (как у ПМО и RL).
 # ---------------------------------------------------------------------------
 
@@ -56,7 +59,11 @@ def parse_weights(raw) -> dict:
     for key, value in pairs:
         key = str(key).strip()
         kind, _, title = key.partition(':')
-        if kind in RULE_KEYS:   # bonus:hw / cap:hw / cap:total
+        if kind == 'optional':
+            if title.strip() != 'exam':
+                raise ValueError(f"ключ «{key}» — ожидается optional:exam")
+            title = 'exam'
+        elif kind in RULE_KEYS:   # bonus:hw / cap:hw / cap:total
             target = title.strip()
             if target not in WEIGHT_KINDS and not (kind == 'cap' and target == 'total'):
                 raise ValueError(f"ключ «{key}» — ожидается {kind}:<тип>{' или cap:total' if kind == 'cap' else ''}")
@@ -80,6 +87,8 @@ def split_rules(weights: dict):
                 bonus_kinds.add(target)
         elif kind == 'cap':
             caps[target] = Decimal(str(value))
+        elif kind == 'optional':
+            continue
         else:
             plain[key] = value
     return plain, bonus_kinds, caps
@@ -91,7 +100,13 @@ def bonus_counts(weights, kind: str) -> bool:
 
 
 def weights_sum_ok(weights: dict) -> bool:
-    return abs(sum(split_rules(weights)[0].values()) - 1.0) <= 0.01
+    plain, _, caps = split_rules(weights)
+    if abs(sum(plain.values()) - 1.0) <= 0.01:
+        return True
+    # Активность может добавляться сверх основных весов при наличии потолка итога.
+    activity_weight = plain.get('activity', 0)
+    return ('total' in caps and 0 < activity_weight <= 1
+            and abs(sum(plain.values()) - activity_weight - 1.0) <= 0.01)
 
 
 @dataclass
@@ -124,7 +139,7 @@ class Score:
     components: list
     accum: Decimal
     max_accum: Decimal
-    total: Decimal | None  # итог, если экзамен оценён
+    total: Decimal | None  # итог, если экзамен оценён или не обязателен
 
 
 def _sort_weight_key(key: str):
@@ -136,6 +151,7 @@ def compute(weights: dict, deadlines: list, marks: dict) -> Score | None:
     """Накоп по весам. None — у предмета нет весов."""
     if not weights:
         return None
+    exam_optional = bool(weights.get('optional:exam'))
     weights, bonus_kinds, caps = split_rules(weights)
 
     def grades(ds):
@@ -157,7 +173,8 @@ def compute(weights: dict, deadlines: list, marks: dict) -> Score | None:
     accum = sum((c.weight * c.value for c in regular), Decimal(0))
     max_accum = sum((c.weight * c.cap for c in regular), Decimal(0))
     exam_graded = bool(exams) and all(c.total and len(c.graded) == c.total for c in exams)
-    total = accum + sum((c.weight * c.value for c in exams), Decimal(0)) if exam_graded else None
+    total = (accum + sum((c.weight * c.value for c in exams), Decimal(0))
+             if exam_graded or exam_optional else None)
     if total is not None and 'total' in caps:
         total = min(caps['total'], total)
     return Score(components, accum, max_accum, total)
@@ -209,6 +226,8 @@ def short_label_parts(kind: str, title: str) -> str:
     title = title.strip()
     if not title:
         return SHORT_KIND.get(kind, kind)
+    if kind == 'exam' and title.casefold() == 'по желанию':
+        return SHORT_KIND['exam']
     if title.startswith('№'):
         return f"{SHORT_KIND.get(kind, kind)} {title}"
     return re.sub(r"\s*\([^)]*\)", "", title).strip() or title
@@ -216,6 +235,8 @@ def short_label_parts(kind: str, title: str) -> str:
 
 def short_label(d) -> str:
     """«ДЗ №1», «Квиз №1–4», «Тест №2», «Practice 3», «Экзамен» — для кнопок и подсказок."""
+    if d.kind == 'activity':
+        return SHORT_KIND['activity']
     return _cut(short_label_parts(d.kind, d.title), BUTTON_LIMIT)
 
 
@@ -281,6 +302,8 @@ def format_activity_line(d, marks: dict) -> str:
     if d.progress_role == 'bonus':
         title = re.sub(r"\s*\(бонус\)", "", title, flags=re.IGNORECASE)  # слово «бонус» и так в строке
     title = escape(title)
+    if d.kind == 'activity':
+        return f"{_status(marks, d)} {title}"
     tail = "<i>бонус</i>" if d.progress_role == 'bonus' else format_due(d)
     return f"{_status(marks, d)} {title} · {tail}"
 
@@ -314,8 +337,12 @@ def _render_accum(subject, deadlines: list, marks: dict) -> str:
     parts.append(_render_table(score))
     parts.append(f"<b>Накоп: {fmt_accum(score.accum)}</b> из {fmt_avg(score.max_accum)}")
     if score.total is not None:
-        parts.append(f"<b>Итог: {fmt_accum(score.total)}</b>")
-        parts.append("<i>особые правила и округление — по правилам курса</i>")
+        no_exam = (bool((subject.grading_weights or {}).get('optional:exam'))
+                   and not any(c.graded for c in score.components if c.is_exam))
+        label = 'Итог без экзамена' if no_exam else 'Итог'
+        parts.append(f"<b>{label}: {fmt_accum(score.total)}</b>")
+        parts.append("<i>неоценённое = 0</i>" if no_exam else
+                     "<i>особые правила и округление — по правилам курса</i>")
     else:
         parts.append("<i>неоценённое = 0, особые правила не учтены</i>")
     return "\n".join(parts)
@@ -337,7 +364,7 @@ def render_subject_screen(subject, deadlines: list, marks: dict, notice: str = "
     for d in ordered_activities(deadlines):
         by_kind[d.kind].append(d)
     parts = [title]
-    for kind, icon, label in KIND_BLOCKS:
+    for kind, icon, label in PROGRESS_BLOCKS:
         if by_kind[kind]:
             parts.append("\n".join([f"{icon} <b>{label}</b>",
                                     *(format_activity_line(d, marks) for d in by_kind[kind])]))
@@ -384,6 +411,8 @@ def activity_buttons(deadlines: list, marks: dict) -> list:
 
 def _context_line(d) -> str:
     name = escape(subject_label(d.subject))
+    if d.kind == 'activity':
+        return f"{name} · активность на занятиях"
     if d.progress_role == 'bonus':
         counts = bonus_counts(getattr(d.subject, 'grading_weights', None), d.kind)
         return f"{name} · бонус, {'идёт в накоп сверх нормы' if counts else 'в накоп не входит'}"

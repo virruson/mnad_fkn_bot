@@ -114,7 +114,7 @@ def get_screen_subjects(db, module, today: date) -> list:
     current = current_module(db, today)
     is_current = module is None or current is None or module.id == current.id
     lesson_ids = [s.id for s in get_module_subjects(db, module)] if module else []
-    deadlines = db.query(Deadline.subject_id, Deadline.due_date).all()
+    deadlines = db.query(Deadline.subject_id, Deadline.due_date).filter(Deadline.kind != 'activity').all()
     ids = module_subject_ids(module, today, is_current, lesson_ids, deadlines)
     return db.query(Subject).filter(Subject.id.in_(ids)).all() if ids else []
 
@@ -159,7 +159,7 @@ def build_subject_buttons(subjects, deadlines_by_subject: dict, now: datetime,
     for s in subjects:
         own = deadlines_by_subject.get(s.id, [])
         pinned_last = bool(own) and all(d.kind == 'milestone' for d in own)
-        upcoming = [d for d in without_done(own, done) if not is_past(d, now)]
+        upcoming = [d for d in without_done(own, done) if d.kind != 'activity' and not is_past(d, now)]
         nearest = min((due_at(d) for d in upcoming), default=None)
         urgent = any(is_urgent(d, now) for d in upcoming)
         items.append((pinned_last, not urgent, nearest is None, nearest or datetime.max,
@@ -228,6 +228,7 @@ def _render_block(deadlines: list, now: datetime, marked: set = frozenset(),
 
 def render_subject_card(subject: Subject, deadlines: list, now: datetime, done: list = ()) -> str:
     """done — дедлайны, которые студент отметил сданными в «📈 Мой прогресс»."""
+    deadlines = [d for d in deadlines if d.kind != 'activity']
     marked = {d.id for d in done}
     closed = done_ids(deadlines, done)
     title = f"<b>{escape(subject.name)}</b>"
@@ -276,7 +277,7 @@ def _digest_title(d: Deadline) -> str:
 
 def get_digest_deadlines(db, today: date, offsets=DIGEST_OFFSETS) -> list:
     dates = [today + timedelta(days=n) for n in offsets]
-    return db.query(Deadline).filter(Deadline.due_date.in_(dates)).all()
+    return db.query(Deadline).filter(Deadline.due_date.in_(dates), Deadline.kind != 'activity').all()
 
 
 def hard_base_key(d: Deadline):
@@ -326,6 +327,8 @@ def render_deadline_digest(deadlines: list, today: date, offsets=DIGEST_OFFSETS)
     """Текст сообщения или None, если в этот день напоминать не о чем."""
     groups = defaultdict(list)
     for d in deadlines:
+        if d.kind == 'activity':
+            continue
         n = days_left(d, today)
         if n in offsets:
             groups[n].append(d)

@@ -85,7 +85,7 @@ def split_items(deadlines: list, now: datetime):
     today = now.date()
     window_end = today + timedelta(days=WINDOW_DAYS)
     in_window, later = [], []
-    for it in merge_penalty_pairs(deadlines):
+    for it in merge_penalty_pairs([d for d in deadlines if d.kind != 'activity']):
         if due_at(it.actual) < now:
             continue
         (in_window if it.deadline.due_date <= window_end else later).append(it)

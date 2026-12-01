@@ -47,6 +47,14 @@ def test_penalty_pair_is_one_row_and_window():
     assert [C.what_label(it) for it in later] == ["ДЗ №1", "экзамен"]
 
 
+def test_class_activity_does_not_appear_on_chart():
+    from bot.services.deadlines import TBD_DATE
+
+    activity = dl(PMO, 'activity', 'Активность на занятиях', (10, 15))
+    activity.due_date = TBD_DATE
+    assert C.split_items([activity], NOW) == ([], [])
+
+
 def test_caption():
     in_window, later = C.split_items(DATA, NOW)
     assert C.render_caption(in_window, later, NOW.date()) == (

@@ -50,6 +50,16 @@ def test_card_matches_mockup():
     )
 
 
+def test_class_activity_is_not_a_deadline():
+    from bot.services.deadlines import TBD_DATE
+
+    subject = subj(10, 'Разработка ИИ-агентов')
+    activity = dl(subject, 'activity', 'Активность на занятиях', (12, 31))
+    activity.due_date = TBD_DATE
+    assert 'Активность на занятиях' not in render_subject_card(subject, [activity], NOW)
+    assert render_deadline_digest([activity], TBD_DATE) is None
+
+
 def test_card_hides_old_past_and_empty_subject():
     hws = [dl(DB, 'hw', f"№{i}", (9, i)) for i in range(1, 7)] + [dl(DB, 'hw', '№7', (10, 20))]
     card = render_subject_card(DB, hws, NOW)
