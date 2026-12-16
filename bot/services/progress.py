@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from html import escape
 
-from bot.services.deadlines import KIND_BLOCKS, NO_INFO, display_name, due_at, format_due
+from bot.services.deadlines import KIND_BLOCKS, NO_INFO, display_name, due_at, format_due, is_tbd, tbd_text
 
 WEIGHT_KINDS = ('hw', 'quiz', 'test', 'project', 'exam', 'activity')
 RULE_KEYS = ('bonus', 'cap', 'optional')
@@ -297,6 +297,8 @@ def _status(marks: dict, d) -> str:
 def format_activity_line(d, marks: dict) -> str:
     if d.kind == 'milestone':
         mark = "✅" if is_done(marks, d) else "☐"
+        if is_tbd(d):
+            return f"{mark} {escape(d.title)} · <i>{escape(tbd_text(d))}</i>"
         return f"{mark} {d.due_date:%d.%m} · {escape(d.title)}"
     title = d.title.strip() or SHORT_KIND['exam']
     if d.progress_role == 'bonus':
@@ -381,11 +383,7 @@ def ordered_activities(deadlines: list) -> list:
 
 
 def activity_buttons(deadlines: list, marks: dict) -> list:
-    """Строки кнопок [(текст, deadline_id), …]: по две в ряд, этапы — по одной.
-
-    Если у предмета когда-нибудь станет больше 20 активностей — оставить в тексте все
-    строки, а кнопки только для незакрытых и последних 6 сданных (сейчас максимум 13 у ВКР).
-    """
+    """Строки кнопок [(текст, deadline_id), …]: по две в ряд, этапы — по одной."""
     rows, pair = [], []
     for d in ordered_activities(deadlines):
         mark = "✅" if is_done(marks, d) else "☐"
@@ -393,7 +391,8 @@ def activity_buttons(deadlines: list, marks: dict) -> list:
             if pair:
                 rows.append(pair)
                 pair = []
-            text = _cut(f"{d.due_date:%d.%m} · {d.title.strip()}", MILESTONE_BUTTON_LIMIT)
+            label = d.title.strip() if is_tbd(d) else f"{d.due_date:%d.%m} · {d.title.strip()}"
+            text = _cut(label, MILESTONE_BUTTON_LIMIT)
             rows.append([(f"{mark} {text}", d.id)])
             continue
         pair.append((f"{mark} {short_label(d)}", d.id))

@@ -133,6 +133,17 @@ def test_vkr_milestones():
         "✅ 20.10 · Выбор научных руков…", "☐ 09.11 · Внесение тем ВКР в…"]
 
 
+def test_vkr_milestone_with_pending_date():
+    from bot.services.deadlines import TBD_DATE
+
+    checkpoint = dl(VKR, 'milestone', 'Чекпоинт 5', (12, 31))
+    checkpoint.due_date = TBD_DATE
+    checkpoint.note = 'Срок согласуется с НР'
+
+    assert '☐ Чекпоинт 5 · <i>Срок согласуется с НР</i>' in P.render_subject_screen(VKR, [checkpoint], {})
+    assert P.activity_buttons([checkpoint], {}) == [[('☐ Чекпоинт 5', checkpoint.id)]]
+
+
 def test_labels_and_grade_parsing():
     assert P.short_label(dl(TS, 'quiz', '№1–4', (9, 27))) == "Квиз №1–4"
     assert P.short_label(EXAM) == "Экзамен"
