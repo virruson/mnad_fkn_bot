@@ -43,6 +43,8 @@ services:
       - ./logs:/app/logs
     environment:
       - TZ=Europe/Moscow
+      - ML_BLITZ_URL=${ML_BLITZ_URL:-}
+      - MODEL_DEFENSE_URL=${MODEL_DEFENSE_URL:-}
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
     networks:
       - mnad_network

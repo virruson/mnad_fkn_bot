@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101620">
+  <meta name="share-url" content="">
+  <title>Оборона модели</title>
+  <style>
+    :root { color-scheme: dark; background: #101620; color: #f2f6f9; font-family: system-ui, sans-serif }
+    body { margin: 0 }
+    [hidden] { display: none !important }
+    .boot {
+      box-sizing: border-box; display: flex; flex-direction: column; gap: 12px;
+      width: min(100%, 520px); margin: auto; height: 100vh; height: 100dvh;
+      padding: max(16px, env(safe-area-inset-top), var(--tg-safe-area-inset-top, 0px), var(--tg-content-safe-area-inset-top, 0px))
+        max(14px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom), var(--tg-safe-area-inset-bottom, 0px))
+        max(14px, env(safe-area-inset-left));
+    }
+    .boot h1 { margin: 0 }
+    .boot-field { min-height: 0; flex: 1; background: #15212e; border: 1px solid #24384a }
+    .boot-field svg { width: 100%; height: 100% }
+    .boot progress { width: 100%; accent-color: #ffc06a }
+    .boot button { min-height: 48px; font: inherit; border: 1px solid #738fa5; background: #1d2a39; color: inherit }
+    .boot #retry { background: #ffc06a; color: #101620; font-weight: bold }
+    .svg-defs { position: absolute; width: 0; height: 0 }
+  </style>
+</head>
+<body>
+  <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="ship-enemy" viewBox="0 0 64 58">
+      <path d="M3 9 19 18 23 3h18l4 15L61 9 57 32 44 41 32 56 20 41 7 32Z" fill="currentColor" stroke="#f2f6f9" stroke-width="1.7"/>
+      <path d="m32 12 8.5 15L32 42l-8.5-15Z" fill="#101620"/>
+      <path d="m10 21 9 7m35-7-9 7" stroke="#101620" stroke-width="2.5"/>
+    </symbol>
+    <symbol id="ship-friend" viewBox="0 0 64 58">
+      <path d="M13 16c6 0 11-10 19-10s13 10 19 10c13 0 14 17 2 21l-9 3c-2 8-6 13-12 13s-10-5-12-13l-9-3c-12-4-11-21 2-21Z" fill="currentColor" stroke="#f2f6f9" stroke-width="1.7"/>
+      <circle cx="32" cy="27" r="7" fill="#101620"/>
+      <path d="M12 26h6m28 0h6" stroke="#101620" stroke-width="3" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="gate" viewBox="0 0 320 78">
+      <path d="M5 74V51l12-12h79l18-34h92l18 34h79l12 12v23Z" fill="#243647" stroke="#738fa5" stroke-width="2"/>
+      <path d="M108 68V36l18-18h68l18 18v32Z" fill="#101620" stroke="#738fa5" stroke-width="2"/>
+      <path d="M132 28h56m-66 14h76m-83 14h90" stroke="#8ae2c0" stroke-opacity=".65" stroke-width="1.5"/>
+      <path d="m29 52 38 0-6 6H23Zm224 0h38l6 6h-38Z" fill="#738fa5"/>
+      <circle cx="90" cy="51" r="3.5" fill="#ffc06a"/><circle cx="230" cy="51" r="3.5" fill="#ffc06a"/>
+    </symbol>
+    <defs>
+      <g id="turret-base">
+        <circle cx="36" cy="42" r="31" fill="none" stroke="#24384a"/>
+        <circle cx="36" cy="42" r="22" fill="#1d2a39" stroke="#738fa5" stroke-width="1.2"/>
+      </g>
+      <g id="turret-barrel">
+        <path d="M23 52V34l9-10V5h8v19l9 10v18Z" fill="#243647" stroke="#738fa5" stroke-width="1.5"/>
+        <path d="M36 8v22" stroke="#8ae2c0" stroke-width="4"/><circle cx="36" cy="43" r="4.5" fill="#8ae2c0"/>
+      </g>
+    </defs>
+    <symbol id="turret" viewBox="0 0 72 76">
+      <use href="#turret-base"/>
+      <use href="#turret-barrel"/>
+    </symbol>
+  </svg>
+
+  <section class="boot" id="boot" aria-labelledby="boot-title">
+    <h1 id="boot-title">Оборона модели</h1>
+    <div class="boot-field" aria-hidden="true">
+      <svg viewBox="0 0 320 410" preserveAspectRatio="xMidYMax meet">
+        <use href="#turret" x="125" y="246" width="70" height="76"/>
+        <use href="#gate" x="15" y="325" width="290" height="78"/>
+      </svg>
+    </div>
+    <strong id="load-status" role="status">Загружаем полигон…</strong>
+    <progress id="load-bar" aria-label="Загрузка игры"></progress>
+    <button id="retry" type="button" hidden>Повторить</button>
+    <button id="boot-close" type="button" hidden>Вернуться в бот</button>
+    <noscript>Включите JavaScript, чтобы начать игру.</noscript>
+  </section>
+
+  <main id="game" class="game" hidden>
+    <section class="scene" id="scene">
+      <header id="intro">
+        <h1 id="scene-title" tabindex="-1">Оборона модели</h1>
+        <p id="scene-intro">Защитите базу в трех волнах и пропустите как можно больше своих кораблей. Турель действует сама. Она видела только красных врагов и синих союзников, поэтому судит по цвету. После второй волны выберите две карточки кораблей в ангаре, чтобы дообучить турель.</p>
+      </header>
+      <dl class="hud" id="hud">
+        <div><dt>Волна</dt><dd id="wave-label" tabindex="-1">1 / 3</dd></div>
+        <div><dt>База</dt><dd id="base">3 / 3</dd></div>
+        <div><dt>Свои прошли</dt><dd id="friends">0</dd></div>
+      </dl>
+      <div class="arena framed" aria-hidden="true">
+        <svg class="guides" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <path d="M7 17h86M7 44h86M7 71h86"/>
+          <path class="lanes" d="M27 6v88M50 6v88M73 6v88"/>
+        </svg>
+        <svg class="gate"><use href="#gate"/></svg>
+        <svg class="turret" id="turret-art" viewBox="0 0 72 76">
+          <use href="#turret-base"/>
+          <g id="turret-aim">
+            <line id="beam" class="beam" x1="36" y1="5" x2="36" y2="5" hidden/>
+            <use href="#turret-barrel"/>
+          </g>
+        </svg>
+        <div class="track" id="ship-first">
+          <svg class="ship"><use/></svg>
+          <span class="mark" hidden></span>
+        </div>
+        <div class="track" id="ship-next">
+          <svg class="ship"><use/></svg>
+        </div>
+      </div>
+      <div id="event" class="event" hidden>
+        <span id="event-mark" aria-hidden="true"></span>
+        <div><strong id="event-title"></strong><p id="event-detail"></p></div>
+      </div>
+      <div class="actions" id="scene-actions">
+        <button id="scene-action" type="button">Начать</button>
+      </div>
+      <section id="result" class="result framed" hidden>
+        <h2 tabindex="-1" id="result-title"></h2>
+        <dl>
+          <div><dt>Пропущено своих</dt><dd id="result-friends"></dd></div>
+          <div><dt>Прочность базы</dt><dd id="result-base"></dd></div>
+        </dl>
+        <p id="summary"></p>
+        <div class="actions">
+          <button type="button" class="primary" id="restart">Еще раз</button>
+          <div class="result-buttons">
+            <button type="button" id="share" aria-describedby="share-hint">Поделиться</button>
+            <button type="button" id="close-game">Вернуться в бот</button>
+          </div>
+          <p id="share-hint" class="small" role="status" hidden></p>
+        </div>
+      </section>
+    </section>
+
+    <section class="hangar" id="hangar" aria-labelledby="hangar-title" hidden>
+      <header>
+        <div class="row"><h1 id="hangar-title" tabindex="-1">Ангар</h1><span>Волна 2 из 3</span></div>
+        <p><strong>Найдите два корабля, на которых турель ошиблась</strong></p>
+        <p>Турель считает красных врагами, а синих своими. Сравните ее решение с подписью на каждой карточке.</p>
+        <p>Новый пример врага учит перехватывать врагов по форме. Новый пример своего учит пропускать союзников. Знакомые примеры ничего не меняют.</p>
+      </header>
+      <div id="hangar-body">
+        <div class="slots framed" aria-hidden="true">
+          <div class="slot framed"><svg class="ship" hidden><use/></svg></div>
+          <div class="slot framed"><svg class="ship" hidden><use/></svg></div>
+        </div>
+        <div class="row examples-label"><h2>Примеры</h2><strong id="selected-count">0 из 2</strong></div>
+        <div id="examples" class="examples"></div>
+      </div>
+      <div class="actions">
+        <p id="selection-status" role="status">Выберите два примера</p>
+        <button type="button" class="primary" id="train" disabled>Обучить модель</button>
+      </div>
+    </section>
+
+    <p id="announce" class="sr-only" role="status" aria-atomic="true"></p>
+    <dialog id="sheet" aria-labelledby="sheet-title">
+      <h2 id="sheet-title" tabindex="-1"></h2>
+      <p id="sheet-text" hidden></p>
+      <div id="sheet-actions" class="actions"></div>
+    </dialog>
+  </main>
+
+  <script type="module">
+    const get = id => document.getElementById(id);
+    const launch = new URLSearchParams(location.hash.slice(1));
+    if (launch.has('tgWebAppVersion') || launch.has('tgWebAppData')) {
+      const sdk = document.createElement('script');
+      sdk.src = 'https://telegram.org/js/telegram-web-app.js';
+      sdk.onload = () => window.dispatchEvent(new Event('defense:telegram'));
+      document.head.append(sdk);
+    }
+
+    let loading = false;
+    let attempt = 0;
+    async function load() {
+      if (loading) return;
+      loading = true;
+      get('load-status').textContent = 'Загружаем полигон…';
+      for (const id of ['retry', 'boot-close']) get(id).hidden = true;
+      get('load-bar').hidden = false;
+
+      const suffix = attempt++ ? '?retry=' + attempt : '';
+      const style = document.createElement('link');
+      style.rel = 'stylesheet';
+      style.href = 'style.css' + suffix;
+      const styleReady = new Promise((resolve, reject) => {
+        style.onload = resolve;
+        style.onerror = reject;
+        document.head.append(style);
+      });
+      let timeout;
+      try {
+        const [view, level] = await Promise.race([
+          Promise.all([import('./app.mjs' + suffix), import('./level.mjs' + suffix), styleReady]),
+          new Promise((_, reject) => { timeout = setTimeout(reject, 10000); }),
+        ]);
+        view.mount(level);
+        get('boot').hidden = true;
+        get('game').hidden = false;
+        get('scene-title').focus();
+      } catch {
+        style.remove();
+        get('load-status').textContent = 'Не удалось загрузить игру';
+        get('load-bar').hidden = true;
+        for (const id of ['retry', 'boot-close']) get(id).hidden = false;
+        get('retry').focus();
+      } finally {
+        clearTimeout(timeout);
+        loading = false;
+      }
+    }
+
+    get('retry').onclick = load;
+    get('boot-close').onclick = () => {
+      if (window.Telegram?.WebApp?.close) window.Telegram.WebApp.close();
+      else if (history.length > 1) history.back();
+    };
+    load();
+  </script>
+</body>
+</html>

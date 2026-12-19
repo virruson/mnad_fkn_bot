@@ -1,0 +1,89 @@
+:root {
+  color-scheme: light;
+  --background: #f5f7fa;
+  --card: #fff;
+  --text: #182638;
+  --muted: #516278;
+  --border: #7b8ea4;
+  --button: #1659ba;
+  --progress: #1659ba;
+  --progress-pending: #d4deea;
+  --correct-background: #e6f3eb;
+  --correct-label: #1b6447;
+  --wrong-background: #fdecef;
+  --wrong-label: #a5293d;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #101823;
+  --card: #172333;
+  --text: #f3f7fc;
+  --muted: #aebfd2;
+  --border: #617690;
+  --button: #255ec0;
+  --progress: #8ab6ff;
+  --progress-pending: #3d5068;
+  --correct-background: #163327;
+  --correct-label: #a5e8b8;
+  --wrong-background: #3e2330;
+  --wrong-label: #ffc0c8;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font: 16px/22px system-ui, sans-serif;
+  padding: calc(18px + max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px), var(--tg-content-safe-area-inset-top, 0px)))
+    calc(16px + max(env(safe-area-inset-right, 0px), var(--tg-safe-area-inset-right, 0px), var(--tg-content-safe-area-inset-right, 0px)))
+    calc(24px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px), var(--tg-content-safe-area-inset-bottom, 0px)))
+    calc(16px + max(env(safe-area-inset-left, 0px), var(--tg-safe-area-inset-left, 0px), var(--tg-content-safe-area-inset-left, 0px)));
+}
+
+.game {
+  max-width: 420px;
+  margin-inline: auto;
+  display: grid;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+
+h1, h2, p { margin: 0; }
+h1 { font-size: 26px; line-height: 32px; }
+h2 { font-size: 18px; line-height: 25px; }
+.muted, .progress-heading { color: var(--muted); }
+.progress-heading { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; line-height: 20px; }
+.progress-heading h1 { font: inherit; font-weight: 650; }
+.progress-bars { display: flex; gap: 5px; margin-top: 6px; }
+.progress-bars span { flex: 1; height: 4px; background: var(--progress-pending); border-radius: 2px; }
+.progress-bars .filled { background: var(--progress); }
+.question { font-weight: 650; }
+.stack { display: grid; gap: 8px; }
+
+button, .option {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+
+button { cursor: pointer; }
+button:disabled { opacity: .63; cursor: default; }
+.option { text-align: left; }
+.action { background: var(--button); border-color: var(--button); color: #fff; font-weight: 650; }
+.secondary { background: transparent; font-weight: 650; }
+.option.correct { background: var(--correct-background); border-color: var(--correct-label); }
+.option.wrong { background: var(--wrong-background); border-color: var(--wrong-label); }
+.correct .option-label, .verdict.correct { color: var(--correct-label); }
+.wrong .option-label, .verdict.wrong { color: var(--wrong-label); }
+.option-label { display: block; margin-bottom: 4px; font-size: 14px; line-height: 20px; }
+.score { font-size: 32px; line-height: 40px; font-weight: 700; }
+:focus-visible { outline: 2px solid var(--progress); outline-offset: 3px; }

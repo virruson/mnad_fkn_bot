@@ -21,8 +21,20 @@ SCREEN_MSG_KEY = "screen_msg_id"
 FORCE_NEW_KEY = "screen_force_new"  # кнопка под фоновым сообщением: следующий экран — новым сообщением
 
 
+async def send_with_markup_fallback(send, markup_fallback, *args, **kwargs):
+    while True:
+        try:
+            return await send(*args, **kwargs)
+        except BadRequest as error:
+            markup = kwargs.get('reply_markup')
+            fallback = markup_fallback(error, markup) if markup_fallback and markup else None
+            if fallback is None or len(fallback.inline_keyboard) >= len(markup.inline_keyboard):
+                raise
+            kwargs['reply_markup'] = fallback
+
+
 async def show_screen(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str,
-                      new_message: bool = False, **kwargs):
+                      new_message: bool = False, *, markup_fallback=None, **kwargs):
     """
     Показывает «экран» пользователю.
 
@@ -42,7 +54,7 @@ async def show_screen(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
 
     if query is not None and not new_message:
         try:
-            await query.edit_message_text(text, **kwargs)
+            await send_with_markup_fallback(query.edit_message_text, markup_fallback, text, **kwargs)
             context.chat_data[SCREEN_MSG_KEY] = query.message.message_id
         except BadRequest as e:
             if "not modified" in str(e).lower():
@@ -52,7 +64,8 @@ async def show_screen(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
                 await query.message.delete()
             except BadRequest:
                 pass
-            sent = await context.bot.send_message(chat_id=chat_id, text=text, **kwargs)
+            sent = await send_with_markup_fallback(context.bot.send_message, markup_fallback,
+                                                   chat_id=chat_id, text=text, **kwargs)
             context.chat_data[SCREEN_MSG_KEY] = sent.message_id
         return
 
@@ -64,7 +77,8 @@ async def show_screen(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
         except BadRequest:
             pass  # уже удалено / слишком старое / нет доступа — не критично
 
-    sent = await context.bot.send_message(chat_id=chat_id, text=text, **kwargs)
+    sent = await send_with_markup_fallback(context.bot.send_message, markup_fallback,
+                                           chat_id=chat_id, text=text, **kwargs)
     context.chat_data[SCREEN_MSG_KEY] = sent.message_id
 
 

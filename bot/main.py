@@ -37,7 +37,11 @@ from bot.handlers.schedule import (
 
 env_path = Path('.env')
 if env_path.exists():
+    # Явное пустое значение из Compose выключает игру даже при старом .env в образе.
+    runtime_game_urls = {key: os.environ[key] for key in ('ML_BLITZ_URL', 'MODEL_DEFENSE_URL')
+                         if key in os.environ}
     load_dotenv(env_path, override=True)
+    os.environ.update(runtime_game_urls)
     print(f"✅ Загружен .env из {env_path.absolute()}")
 
 logging.basicConfig(

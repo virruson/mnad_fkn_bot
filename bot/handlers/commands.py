@@ -2,14 +2,22 @@
 Базовые команды бота
 """
 import logging
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+import os
+import re
+from urllib.parse import urlsplit
+
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+from telegram.constants import ChatType
+from telegram.error import BadRequest
 from telegram.ext import ContextTypes
 
 from bot.handlers.auth import auth_service, login_start, logout as auth_logout, logout_confirm
 from bot.services import feedback
-from bot.utils.ui import answer, show_screen
+from bot.utils.ui import answer, send_with_markup_fallback, show_screen
 
 logger = logging.getLogger(__name__)
+HTTPS_AUTHORITY = re.compile(r'(?:\[[0-9a-f:.]+\]|[\w.-]+)(?::[0-9]+)?', re.IGNORECASE)
+MODEL_DEFENSE_BUTTON = '🛡 Оборона модели'
 
 def _module_row(user_id: int) -> list:
     """[ 🗂 5 модуль · архив ] — первой строкой, если модулей больше одного."""
@@ -30,9 +38,27 @@ def _module_row(user_id: int) -> list:
         db.close()
 
 
-def _build_main_menu_keyboard(user_id: int) -> InlineKeyboardMarkup:
+def _game_url(setting: str) -> str | None:
+    url = os.getenv(setting, '').strip()
+    if not url or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url) or '\\' in url:
+        return None
+    try:
+        parts = urlsplit(url)
+        if (parts.scheme != 'https' or not parts.hostname or parts.username is not None
+                or parts.password is not None or not HTTPS_AUTHORITY.fullmatch(parts.netloc) or parts.port == 0):
+            return None
+        if not parts.netloc.startswith('['):
+            labels = parts.hostname.removesuffix('.').encode('idna').decode('ascii').split('.')
+            if any(not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label) for label in labels):
+                return None
+    except ValueError:
+        return None
+    return url
+
+
+def _build_main_menu_keyboard(user_id: int, chat_type=None) -> InlineKeyboardMarkup:
     if auth_service.is_user_verified(user_id):
-        return InlineKeyboardMarkup(_module_row(user_id) + [
+        rows = _module_row(user_id) + [
             [
                 InlineKeyboardButton("📅 Расписание", callback_data="schedule"),
                 InlineKeyboardButton("🔔 Уведомления", callback_data="notify"),
@@ -41,10 +67,31 @@ def _build_main_menu_keyboard(user_id: int) -> InlineKeyboardMarkup:
                 InlineKeyboardButton("⏳ Дедлайны", callback_data="deadlines"),
                 InlineKeyboardButton("📈 Мой прогресс", callback_data="progress"),
             ],
-            ([InlineKeyboardButton("💬 Обратная связь", callback_data="fb")] if feedback.enabled() else [])
-            + [InlineKeyboardButton("🚪 Выйти", callback_data="logout")],
-        ])
+        ]
+        if chat_type == ChatType.PRIVATE:
+            for setting, label in (('ML_BLITZ_URL', '🎮 Игра'), ('MODEL_DEFENSE_URL', MODEL_DEFENSE_BUTTON)):
+                if url := _game_url(setting):
+                    rows.append([InlineKeyboardButton(label, web_app=WebAppInfo(url))])
+        last_row = [InlineKeyboardButton('💬 Обратная связь', callback_data='fb')] if feedback.enabled() else []
+        rows.append(last_row + [InlineKeyboardButton('🚪 Выйти', callback_data='logout')])
+        return InlineKeyboardMarkup(rows)
     return InlineKeyboardMarkup([[InlineKeyboardButton("🔐 Авторизоваться", callback_data="login")]])
+
+
+def _menu_markup_fallback(error: BadRequest, markup: InlineKeyboardMarkup) -> InlineKeyboardMarkup | None:
+    reason = str(error).casefold().replace('_', ' ').replace('webapp', 'web app')
+    if not (reason.startswith(('button url invalid', 'button type invalid', 'button web app invalid'))
+            or ('web app' in reason and ('invalid' in reason or 'https' in reason))):
+        return None
+    defense_present = any(button.web_app and button.text == MODEL_DEFENSE_BUTTON
+                          for row in markup.inline_keyboard for button in row)
+    rows = [row for row in markup.inline_keyboard
+            if not any(button.web_app and (not defense_present or button.text == MODEL_DEFENSE_BUTTON)
+                       for button in row)]
+    if len(rows) == len(markup.inline_keyboard):
+        return None
+    logger.warning('Telegram отклонил кнопку Mini App, повторяю показ меню без нее')
+    return InlineKeyboardMarkup(rows)
 
 
 async def show_main_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -62,13 +109,13 @@ async def show_main_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "Для доступа к функциям авторизуйтесь через корпоративную почту."
         )
 
-    reply_markup = _build_main_menu_keyboard(user_id)
+    reply_markup = _build_main_menu_keyboard(user_id, update.effective_chat.type)
 
     await answer(update, context)
 
     # show_screen: правит текущее сообщение (кнопка) или удаляет предыдущий
     # экран и шлёт новое (команда /start) — в чате остаётся один активный экран
-    await show_screen(update, context, text, reply_markup=reply_markup)
+    await show_screen(update, context, text, reply_markup=reply_markup, markup_fallback=_menu_markup_fallback)
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Обработчик команды /start"""
@@ -123,10 +170,12 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # OK на уведомлении — убираем кнопку и отправляем меню новым сообщением вниз
     if query.data == "reminder_ok":
         await query.edit_message_reply_markup(reply_markup=None)
-        await context.bot.send_message(
+        await send_with_markup_fallback(
+            context.bot.send_message,
+            _menu_markup_fallback,
             chat_id=update.effective_chat.id,
             text="Выберите действие:",
-            reply_markup=_build_main_menu_keyboard(user_id),
+            reply_markup=_build_main_menu_keyboard(user_id, update.effective_chat.type),
         )
         return
     
