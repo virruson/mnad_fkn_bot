@@ -5,8 +5,8 @@ services:
     build: .
     restart: unless-stopped
     environment:
-      MODEL_DEFENSE_DOMAIN: ${MODEL_DEFENSE_DOMAIN:?Set MODEL_DEFENSE_DOMAIN in the game .env}
-      MODEL_DEFENSE_EMAIL: ${MODEL_DEFENSE_EMAIL:?Set MODEL_DEFENSE_EMAIL in the game .env}
+      MODEL_DEFENSE_DOMAIN: ${MODEL_DEFENSE_DOMAIN:?Set MODEL_DEFENSE_DOMAIN in the repository root .env}
+      MODEL_DEFENSE_EMAIL: ${MODEL_DEFENSE_EMAIL:?Set MODEL_DEFENSE_EMAIL in the repository root .env}
     ports:
       - '80:80'
       - '443:443'

@@ -1,14 +1,14 @@
 # Как опубликовать «Оборону модели» по HTTPS
 
-Nginx и Certbot работают внутри контейнера игры. На VPS нужен Docker Compose. DNS настраивается один раз, сертификат выпускается и продлевается автоматически. Docker хранит сертификат в томе `certificates` между обновлениями игры.
+Nginx и Certbot работают внутри контейнера игры. На VPS нужен Docker Compose. DNS настраивается один раз, сертификат выпускается и продлевается автоматически. Docker хранит сертификат в томе `certificates` между обновлениями игры. Настройки читаются из общего `.env` в корне репозитория. В контейнер игры передаются только ее домен и контактная почта.
 
 ## Как обновить игру после первого запуска
 
 Запушьте изменения игры с Mac в `main`. Затем на VPS выполните:
 
 ```bash
-cd /home/virruson/mnad_bot/mnad_fkn_bot/games/model_defense
-git pull --ff-only origin main && docker compose up -d --build game
+cd /home/virruson/mnad_bot/mnad_fkn_bot
+git pull --ff-only origin main && sh games/model_defense/compose.sh up -d --build game
 ```
 
 В образ попадают файлы из `games/model_defense/web/`. Команда обновляет только игровое приложение. Для первой публикации выполните следующие шаги.
@@ -36,27 +36,26 @@ dig +short AAAA mnad-defense.duckdns.org
 
 ## 2. Первый запуск контейнера
 
-На Mac из корня репозитория выполните `node --test tests/test_model_defense.mjs` и запушьте изменения. На VPS обновите клон и создайте отдельный `.env` игры. Если этот файл уже есть, сразу откройте его в редакторе.
+На Mac из корня репозитория выполните `node --test tests/test_model_defense.mjs` и запушьте изменения. На VPS обновите клон и откройте существующий `.env` в корне репозитория.
 
 ```bash
-cd /home/virruson/mnad_bot/mnad_fkn_bot/games/model_defense
+cd /home/virruson/mnad_bot/mnad_fkn_bot
 git pull --ff-only origin main
-cp -n .env.example .env
 nano .env
 ```
 
-Укажите свои домен и контактную почту для Let's Encrypt.
+Добавьте в этот файл домен и контактную почту для Let's Encrypt. [Шаблон](.env.example) содержит имена переменных игры. Остальные строки общего `.env` сохраните.
 
 ```dotenv
 MODEL_DEFENSE_DOMAIN=mnad-defense.duckdns.org
 MODEL_DEFENSE_EMAIL=you@example.org
 ```
 
-Из того же каталога соберите и запустите контейнер. При первом запуске Certbot запросит сертификат. После выпуска Nginx начнет принимать HTTPS. Если выпуск не удался, причину можно посмотреть в логах.
+Из корня репозитория соберите и запустите контейнер. При первом запуске Certbot запросит сертификат. После выпуска Nginx начнет принимать HTTPS. Если выпуск не удался, причину можно посмотреть в логах.
 
 ```bash
-docker compose up -d --build game
-docker compose logs --tail=80 game
+sh games/model_defense/compose.sh up -d --build game
+sh games/model_defense/compose.sh logs --tail=80 game
 ```
 
 ## 3. Проверьте HTTPS и сертификат
@@ -69,10 +68,10 @@ curl -fsSI https://mnad-defense.duckdns.org/app.mjs
 curl -fsSI https://mnad-defense.duckdns.org/level.mjs
 ```
 
-На VPS из каталога игры можно проверить цепочку продления в тестовой среде Let's Encrypt.
+На VPS из корня репозитория можно проверить цепочку продления в тестовой среде Let's Encrypt.
 
 ```bash
-docker compose exec -T game certbot renew --dry-run
+sh games/model_defense/compose.sh exec -T game certbot renew --dry-run
 ```
 
 Если сертификат не выпускается, перепроверьте DNS и доступность порта 80 извне. В рабочем режиме Certbot проверяет необходимость продления дважды в день и после успешного продления перечитывает конфигурацию Nginx. Сохраняйте Docker-том с сертификатами при обновлении. [Документация Certbot](https://eff-certbot.readthedocs.io/en/stable/using.html)
@@ -93,17 +92,17 @@ export MODEL_DEFENSE_URL='https://mnad-defense.duckdns.org/'
 | После восстановления | Запустите `game` снова и убедитесь, что та же кнопка открывает уровень |
 
 ```bash
-cd /home/virruson/mnad_bot/mnad_fkn_bot/games/model_defense
-docker compose stop game
+cd /home/virruson/mnad_bot/mnad_fkn_bot
+sh games/model_defense/compose.sh stop game
 # проверьте тестового бота, затем восстановите доступ к игре
-docker compose start game
+sh games/model_defense/compose.sh start game
 ```
 
 ## 5. Включите кнопку в основном боте после проверки
 
 Этот шаг нужен, только если решили включить игру для студентов. Убедитесь, что на сервере уже развернута версия кода бота с поддержкой `MODEL_DEFENSE_URL`. Если развернута старая версия, сначала согласуйте выпуск кода бота и проверьте ее с отключенной игрой.
 
-В `.env` **основного проекта бота**, а не игры, задайте `MODEL_DEFENSE_URL=https://mnad-defense.duckdns.org/`. Другие настройки оставьте как есть. Из каталога Compose **бота** пересоздайте только его контейнер. Обычный `restart` переменные контейнера не обновляет. При пересоздании бот кратковременно переподключится к Telegram. [Документация Docker Compose](https://docs.docker.com/reference/cli/docker/compose/restart/)
+В том же корневом `.env` задайте `MODEL_DEFENSE_URL=https://mnad-defense.duckdns.org/`. Другие настройки оставьте как есть. Из корня репозитория пересоздайте только контейнер **бота**. Обычный `restart` переменные контейнера не обновляет. При пересоздании бот кратковременно переподключится к Telegram. [Документация Docker Compose](https://docs.docker.com/reference/cli/docker/compose/restart/)
 
 ```bash
 unset MODEL_DEFENSE_URL
