@@ -1,6 +1,17 @@
 # Как опубликовать «Оборону модели» по HTTPS
 
-Порядок такой: опубликовать игру на VPS, проверить ее по HTTPS, подключить к тестовому боту и только потом включить кнопку в основном боте. Все команды ниже запускаете вы. Пример рассчитан на VPS с Ubuntu или Debian, Docker Compose и хостовым Nginx. Если порты 80 и 443 уже обслуживает Caddy, Traefik или контейнерный прокси, добавьте домен игры в него. Второму прокси те же порты передавать нельзя.
+## Коротко. Как обновить игру после настройки HTTPS
+
+Запушьте изменения игры с Mac в `main`. Затем на VPS выполните:
+
+```bash
+cd /home/virruson/mnad_bot/mnad_fkn_bot
+git pull --ff-only origin main && docker compose -f games/model_defense/compose.yaml up -d --force-recreate game
+```
+
+Игра берет файлы из `games/model_defense/web/` в этом клоне. Команда пересоздает только игровой контейнер. Для первой публикации настройте домен и HTTPS по шагам ниже.
+
+Пример рассчитан на VPS с Ubuntu или Debian, Docker Compose и хостовым Nginx. Если порты 80 и 443 уже обслуживает Caddy, Traefik или контейнерный прокси, добавьте домен игры в него. Второму прокси те же порты передавать нельзя.
 
 В примерах замените `VPS_USER`, `VPS_IP` и `mnad-defense.duckdns.org` на свой SSH-логин, публичный IPv4 и реально зарегистрированный поддомен. Внутренний порт игры `8086` можно заменить, если он занят. В этом случае поменяйте его и в Compose, и в конфигурации прокси.
 
@@ -24,57 +35,14 @@ dig +short AAAA mnad-defense.duckdns.org
 
 Убедитесь, что входящие TCP 80 и 443 разрешены в правилах VPS и у провайдера. Проверка Let's Encrypt через HTTP-01 использует порт 80, а игра по HTTPS открывается на 443. Порт 8086 нужен только локальному прокси на VPS. [Проверка домена в Let's Encrypt](https://letsencrypt.org/docs/challenge-types/)
 
-## 2. Загрузите файлы и запустите отдельный контейнер
+## 2. Обновите клон и запустите контейнер
 
-На Mac из корня репозитория запустите проверки и скопируйте только статику игры. SSH-токены, `.env`, код бота и паспорт в каталог сайта не копируются.
+На Mac из корня репозитория запустите `node --test tests/test_model_defense.mjs` и запушьте проверенные изменения. На VPS выполните короткие команды из начала инструкции. [Compose](compose.yaml) и [конфигурация контейнера](nginx-game.conf) уже лежат рядом с игрой. Веб-сервер видит только каталог `web/`.
 
-```bash
-node --test tests/test_model_defense.mjs
-ssh VPS_USER@VPS_IP 'mkdir -p ~/model-defense'
-scp -r games/model_defense/web VPS_USER@VPS_IP:~/model-defense/
-```
-
-На VPS выполните `cd ~/model-defense`. Сохраните там `compose.yaml` со следующим содержимым. Это отдельный Compose-проект, поэтому в нем только один сервис.
-
-```yaml
-name: mnad-model-defense
-services:
-  game:
-    image: nginx:stable-alpine
-    restart: unless-stopped
-    ports:
-      - '127.0.0.1:8086:80'
-    volumes:
-      - ./web:/usr/share/nginx/html:ro
-      - ./nginx-game.conf:/etc/nginx/conf.d/default.conf:ro
-```
-
-Там же сохраните `nginx-game.conf`. Правило для `.mjs` нужно, чтобы браузер получил модули игры с корректным `Content-Type`.
-
-```nginx
-server {
-    listen 80;
-    server_name _;
-    root /usr/share/nginx/html;
-    index index.html;
-
-    location / {
-        try_files $uri $uri/ =404;
-    }
-
-    location ~ \.mjs$ {
-        types { text/javascript mjs; }
-        try_files $uri =404;
-    }
-}
-```
-
-Запустите и проверьте контейнер из `~/model-defense`.
+Проверьте контейнер и статику на VPS из корня репозитория.
 
 ```bash
-docker compose config --quiet
-docker compose up -d game
-docker compose exec -T game nginx -t
+docker compose -f games/model_defense/compose.yaml exec -T game nginx -t
 curl -fsSI http://127.0.0.1:8086/
 curl -fsSI http://127.0.0.1:8086/app.mjs
 curl -fsSI http://127.0.0.1:8086/level.mjs
@@ -91,28 +59,16 @@ sudo apt update
 sudo apt install nginx certbot python3-certbot-nginx
 ```
 
-Создайте отдельный файл `/etc/nginx/sites-available/model-defense.conf`. Подставьте имя своего поддомена. Существующие блоки Nginx оставьте как есть.
-
-```nginx
-server {
-    listen 80;
-    server_name mnad-defense.duckdns.org;
-
-    location / {
-        proxy_pass http://127.0.0.1:8086;
-        proxy_set_header Host $host;
-    }
-}
-```
-
-Для первого подключения создайте ссылку один раз. После успешной проверки конфигурации перечитайте ее. Откройте HTTP-адрес с Mac или телефона. Выпускайте сертификат, когда домен по HTTP уже показывает игру.
+При первом подключении скопируйте [готовый шаблон](nginx-vps.conf.example) в конфигурацию хостового Nginx и замените `server_name` на свой поддомен. Выполните эти команды из корня репозитория, если `/etc/nginx/sites-available/model-defense.conf` и ссылка на него еще не созданы. После выпуска сертификата Certbot изменит этот файл на сервере, поэтому при обновлении игры повторно копировать шаблон не нужно.
 
 ```bash
+sudo install -m 0644 games/model_defense/nginx-vps.conf.example /etc/nginx/sites-available/model-defense.conf
+sudoedit /etc/nginx/sites-available/model-defense.conf
 sudo ln -s /etc/nginx/sites-available/model-defense.conf /etc/nginx/sites-enabled/model-defense.conf
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-На VPS выпустите и установите сертификат для поддомена. Certbot запросит контактные данные и добавит HTTPS с перенаправлением с HTTP.
+Откройте HTTP-адрес с Mac или телефона. Когда домен по HTTP показывает игру, выпустите сертификат на VPS. Certbot запросит контактные данные и добавит HTTPS с перенаправлением с HTTP.
 
 ```bash
 sudo certbot --nginx --redirect -d mnad-defense.duckdns.org
@@ -142,14 +98,14 @@ export MODEL_DEFENSE_URL='https://mnad-defense.duckdns.org/'
 | --- | --- |
 | Личное меню после входа | Видна кнопка «🛡 Оборона модели». Она открывает игру внутри Telegram |
 | Полный уровень на телефоне | Старт, три волны, ангар, итог и возврат в бот работают |
-| Игра недоступна | В отдельном каталоге `~/model-defense` остановите только `game`. В тестовом боте `/start`, расписание и дедлайны открываются, ошибку показывает только окно игры |
+| Игра недоступна | Остановите только `game` через Compose-файл игры. В тестовом боте `/start`, расписание и дедлайны открываются, ошибку показывает только окно игры |
 | После восстановления | Запустите `game` снова и убедитесь, что та же кнопка открывает уровень |
 
 ```bash
-cd ~/model-defense
-docker compose stop game
+cd /home/virruson/mnad_bot/mnad_fkn_bot
+docker compose -f games/model_defense/compose.yaml stop game
 # проверьте тестового бота, затем восстановите доступ к игре
-docker compose start game
+docker compose -f games/model_defense/compose.yaml start game
 ```
 
 ## 5. Включите кнопку в основном боте после проверки
