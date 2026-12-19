@@ -1,82 +1,67 @@
 # Как опубликовать «Оборону модели» по HTTPS
 
-## Коротко. Как обновить игру после настройки HTTPS
+Nginx и Certbot работают внутри контейнера игры. На VPS нужен Docker Compose. DNS настраивается один раз, сертификат выпускается и продлевается автоматически. Docker хранит сертификат в томе `certificates` между обновлениями игры.
+
+## Как обновить игру после первого запуска
 
 Запушьте изменения игры с Mac в `main`. Затем на VPS выполните:
 
 ```bash
-cd /home/virruson/mnad_bot/mnad_fkn_bot
-git pull --ff-only origin main && docker compose -f games/model_defense/compose.yaml up -d --force-recreate game
+cd /home/virruson/mnad_bot/mnad_fkn_bot/games/model_defense
+git pull --ff-only origin main && docker compose up -d --build game
 ```
 
-Игра берет файлы из `games/model_defense/web/` в этом клоне. Команда пересоздает только игровой контейнер. Для первой публикации настройте домен и HTTPS по шагам ниже.
-
-Пример рассчитан на VPS с Ubuntu или Debian, Docker Compose и хостовым Nginx. Если порты 80 и 443 уже обслуживает Caddy, Traefik или контейнерный прокси, добавьте домен игры в него. Второму прокси те же порты передавать нельзя.
-
-В примерах замените `VPS_USER`, `VPS_IP` и `mnad-defense.duckdns.org` на свой SSH-логин, публичный IPv4 и реально зарегистрированный поддомен. Внутренний порт игры `8086` можно заменить, если он занят. В этом случае поменяйте его и в Compose, и в конфигурации прокси.
+В образ попадают файлы из `games/model_defense/web/`. Команда обновляет только игровое приложение. Для первой публикации выполните следующие шаги.
 
 ## 1. Проверьте VPS и настройте DNS
 
-Подключитесь к VPS. Посмотрите, какая ОС установлена и кто слушает порты.
+Подключитесь к VPS. Проверьте, кто слушает порты 80 и 443.
 
 ```bash
 ssh VPS_USER@VPS_IP
-cat /etc/os-release
 docker compose version
-sudo ss -ltnp '( sport = :80 or sport = :443 or sport = :8086 )'
+sudo ss -ltnp '( sport = :80 or sport = :443 )'
 ```
 
-Зарегистрируйте свободное имя в [DuckDNS](https://www.duckdns.org/) и укажите публичный IPv4 VPS. Покупать домен не требуется. На Mac проверьте, что DNS уже возвращает этот IP. Если у домена есть запись IPv6, она тоже должна вести на ваш сервер и работать. При настройке только IPv4 оставьте запись IPv6 пустой.
+В этом варианте оба порта занимает контейнер игры. Если они уже используются, оставьте работающие сервисы запущенными. Для такого случая потребуется подключить игру к существующему прокси или выбрать другой VPS.
+
+Зарегистрируйте свободное имя в [DuckDNS](https://www.duckdns.org/) и укажите публичный IPv4 VPS. На Mac проверьте, что DNS уже возвращает этот IP. В командах ниже замените `mnad-defense.duckdns.org` на свое имя. При настройке только IPv4 оставьте запись IPv6 пустой.
 
 ```bash
 dig +short A mnad-defense.duckdns.org
 dig +short AAAA mnad-defense.duckdns.org
 ```
 
-Убедитесь, что входящие TCP 80 и 443 разрешены в правилах VPS и у провайдера. Проверка Let's Encrypt через HTTP-01 использует порт 80, а игра по HTTPS открывается на 443. Порт 8086 нужен только локальному прокси на VPS. [Проверка домена в Let's Encrypt](https://letsencrypt.org/docs/challenge-types/)
+Убедитесь, что входящие TCP 80 и 443 разрешены в правилах VPS и у провайдера. Проверка Let's Encrypt через HTTP-01 использует порт 80, а игра по HTTPS открывается на 443. [Проверка домена в Let's Encrypt](https://letsencrypt.org/docs/challenge-types/)
 
-## 2. Обновите клон и запустите контейнер
+## 2. Первый запуск контейнера
 
-На Mac из корня репозитория запустите `node --test tests/test_model_defense.mjs` и запушьте проверенные изменения. На VPS выполните короткие команды из начала инструкции. [Compose](compose.yaml) и [конфигурация контейнера](nginx-game.conf) уже лежат рядом с игрой. Веб-сервер видит только каталог `web/`.
-
-Проверьте контейнер и статику на VPS из корня репозитория.
+На Mac из корня репозитория выполните `node --test tests/test_model_defense.mjs` и запушьте изменения. На VPS обновите клон и создайте отдельный `.env` игры. Если этот файл уже есть, сразу откройте его в редакторе.
 
 ```bash
-docker compose -f games/model_defense/compose.yaml exec -T game nginx -t
-curl -fsSI http://127.0.0.1:8086/
-curl -fsSI http://127.0.0.1:8086/app.mjs
-curl -fsSI http://127.0.0.1:8086/level.mjs
+cd /home/virruson/mnad_bot/mnad_fkn_bot/games/model_defense
+git pull --ff-only origin main
+cp -n .env.example .env
+nano .env
 ```
 
-Все три запроса должны вернуть `200`. Для `.mjs` ожидается `Content-Type: text/javascript`. [Публикация порта Docker](https://docs.docker.com/engine/network/port-publishing/) · [Требования к JS-модулям](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Modules)
+Укажите свои домен и контактную почту для Let's Encrypt.
 
-## 3. Подключите домен и выпустите сертификат
+```dotenv
+MODEL_DEFENSE_DOMAIN=mnad-defense.duckdns.org
+MODEL_DEFENSE_EMAIL=you@example.org
+```
 
-Если на хосте уже есть Nginx, используйте его. Если веб-прокси отсутствует и порты 80 и 443 свободны, установите Nginx. Для Ubuntu/Debian с пакетным Certbot подходят команды ниже. При уже установленном Certbot используйте его текущий способ установки и проверьте наличие плагина командой `sudo certbot plugins`.
+Из того же каталога соберите и запустите контейнер. При первом запуске Certbot запросит сертификат. После выпуска Nginx начнет принимать HTTPS. Если выпуск не удался, причину можно посмотреть в логах.
 
 ```bash
-sudo apt update
-sudo apt install nginx certbot python3-certbot-nginx
+docker compose up -d --build game
+docker compose logs --tail=80 game
 ```
 
-При первом подключении скопируйте [готовый шаблон](nginx-vps.conf.example) в конфигурацию хостового Nginx и замените `server_name` на свой поддомен. Выполните эти команды из корня репозитория, если `/etc/nginx/sites-available/model-defense.conf` и ссылка на него еще не созданы. После выпуска сертификата Certbot изменит этот файл на сервере, поэтому при обновлении игры повторно копировать шаблон не нужно.
+## 3. Проверьте HTTPS и сертификат
 
-```bash
-sudo install -m 0644 games/model_defense/nginx-vps.conf.example /etc/nginx/sites-available/model-defense.conf
-sudoedit /etc/nginx/sites-available/model-defense.conf
-sudo ln -s /etc/nginx/sites-available/model-defense.conf /etc/nginx/sites-enabled/model-defense.conf
-sudo nginx -t && sudo systemctl reload nginx
-```
-
-Откройте HTTP-адрес с Mac или телефона. Когда домен по HTTP показывает игру, выпустите сертификат на VPS. Certbot запросит контактные данные и добавит HTTPS с перенаправлением с HTTP.
-
-```bash
-sudo certbot --nginx --redirect -d mnad-defense.duckdns.org
-sudo nginx -t
-sudo certbot renew --cert-name mnad-defense.duckdns.org --dry-run
-```
-
-С Mac проверьте публичный HTTPS-адрес. Команды проверяют сертификат обычным способом. Откройте страницу в браузере и пройдите уровень.
+На Mac или телефоне откройте публичный HTTPS-адрес и пройдите уровень. Можно дополнительно проверить, что страница и модули возвращают `200`, а `.mjs` имеет `Content-Type: text/javascript`.
 
 ```bash
 curl -fsSI https://mnad-defense.duckdns.org/
@@ -84,7 +69,13 @@ curl -fsSI https://mnad-defense.duckdns.org/app.mjs
 curl -fsSI https://mnad-defense.duckdns.org/level.mjs
 ```
 
-Если видите `502`, проверьте контейнер и запрос на `127.0.0.1:8086`. Если страница открывается, но игра зависает на загрузке, перепроверьте оба `.mjs` и их `Content-Type`. Если сертификат не выпускается, сначала перепроверьте DNS и доступность порта 80 снаружи. [Certbot для Nginx](https://certbot.eff.org/instructions?os=snap&ws=nginx)
+На VPS из каталога игры можно проверить цепочку продления в тестовой среде Let's Encrypt.
+
+```bash
+docker compose exec -T game certbot renew --dry-run
+```
+
+Если сертификат не выпускается, перепроверьте DNS и доступность порта 80 извне. В рабочем режиме Certbot проверяет необходимость продления дважды в день и после успешного продления перечитывает конфигурацию Nginx. Сохраняйте Docker-том с сертификатами при обновлении. [Документация Certbot](https://eff-certbot.readthedocs.io/en/stable/using.html)
 
 ## 4. Подключите игру к тестовому боту
 
@@ -102,10 +93,10 @@ export MODEL_DEFENSE_URL='https://mnad-defense.duckdns.org/'
 | После восстановления | Запустите `game` снова и убедитесь, что та же кнопка открывает уровень |
 
 ```bash
-cd /home/virruson/mnad_bot/mnad_fkn_bot
-docker compose -f games/model_defense/compose.yaml stop game
+cd /home/virruson/mnad_bot/mnad_fkn_bot/games/model_defense
+docker compose stop game
 # проверьте тестового бота, затем восстановите доступ к игре
-docker compose -f games/model_defense/compose.yaml start game
+docker compose start game
 ```
 
 ## 5. Включите кнопку в основном боте после проверки

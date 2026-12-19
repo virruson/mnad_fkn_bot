@@ -1,0 +1,8 @@
+*
+!.dockerignore
+!Dockerfile
+!nginx-game.conf
+!nginx-https.conf
+!start-nginx.sh
+!web/
+!web/**
