@@ -15,15 +15,15 @@ git pull --ff-only origin main && sh games/model_defense/compose.sh up -d --buil
 
 ## 1. Проверьте VPS и настройте DNS
 
-Подключитесь к VPS. Проверьте, кто слушает порты 80 и 443.
+Подключитесь к VPS. Проверьте, что порты 80 и 8443 свободны.
 
 ```bash
 ssh VPS_USER@VPS_IP
 docker compose version
-sudo ss -ltnp '( sport = :80 or sport = :443 )'
+sudo ss -ltnp '( sport = :80 or sport = :8443 )'
 ```
 
-В этом варианте оба порта занимает контейнер игры. Если они уже используются, оставьте работающие сервисы запущенными. Для такого случая потребуется подключить игру к существующему прокси или выбрать другой VPS.
+На этом VPS порт 443 занят Amnezia Xray. HTTPS игры доступен на внешнем порту 8443, который Docker направляет на порт 443 внутри контейнера. Amnezia продолжает использовать свой порт. Если 80 или 8443 уже занят на хосте, выясните, каким сервисом, перед запуском игры.
 
 Зарегистрируйте свободное имя в [DuckDNS](https://www.duckdns.org/) и укажите публичный IPv4 VPS. На Mac проверьте, что DNS уже возвращает этот IP. В командах ниже замените `mnad-defense.duckdns.org` на свое имя. При настройке только IPv4 оставьте запись IPv6 пустой.
 
@@ -32,7 +32,7 @@ dig +short A mnad-defense.duckdns.org
 dig +short AAAA mnad-defense.duckdns.org
 ```
 
-Убедитесь, что входящие TCP 80 и 443 разрешены в правилах VPS и у провайдера. Проверка Let's Encrypt через HTTP-01 использует порт 80, а игра по HTTPS открывается на 443. [Проверка домена в Let's Encrypt](https://letsencrypt.org/docs/challenge-types/)
+Убедитесь, что входящие TCP 80 и 8443 разрешены в правилах VPS и у провайдера. Проверка Let's Encrypt через HTTP-01 использует порт 80, а обычные HTTP-запросы перенаправляются на HTTPS с портом 8443. [Проверка домена в Let's Encrypt](https://letsencrypt.org/docs/challenge-types/)
 
 ## 2. Первый запуск контейнера
 
@@ -44,7 +44,7 @@ git pull --ff-only origin main
 nano .env
 ```
 
-Добавьте в этот файл домен и контактную почту для Let's Encrypt. [Шаблон](.env.example) содержит имена переменных игры. Остальные строки общего `.env` сохраните.
+Добавьте в этот файл домен без порта и контактную почту для Let's Encrypt. [Шаблон](.env.example) содержит имена переменных игры. Остальные строки общего `.env` сохраните.
 
 ```dotenv
 MODEL_DEFENSE_DOMAIN=mnad-defense.duckdns.org
@@ -60,12 +60,12 @@ sh games/model_defense/compose.sh logs --tail=80 game
 
 ## 3. Проверьте HTTPS и сертификат
 
-На Mac или телефоне откройте публичный HTTPS-адрес и пройдите уровень. Можно дополнительно проверить, что страница и модули возвращают `200`, а `.mjs` имеет `Content-Type: text/javascript`.
+На Mac или телефоне откройте публичный HTTPS-адрес с `:8443` и пройдите уровень. Можно дополнительно проверить, что страница и модули возвращают `200`, а `.mjs` имеет `Content-Type: text/javascript`.
 
 ```bash
-curl -fsSI https://mnad-defense.duckdns.org/
-curl -fsSI https://mnad-defense.duckdns.org/app.mjs
-curl -fsSI https://mnad-defense.duckdns.org/level.mjs
+curl -fsSI https://mnad-defense.duckdns.org:8443/
+curl -fsSI https://mnad-defense.duckdns.org:8443/app.mjs
+curl -fsSI https://mnad-defense.duckdns.org:8443/level.mjs
 ```
 
 На VPS из корня репозитория можно проверить цепочку продления в тестовой среде Let's Encrypt.
@@ -81,7 +81,7 @@ sh games/model_defense/compose.sh exec -T game certbot renew --dry-run
 Используйте [инструкцию тестового запуска](TESTING.md). Для тестового бота задайте адрес игры перед запуском. Рабочий токен бота и тестовый токен должны принадлежать разным ботам.
 
 ```bash
-export MODEL_DEFENSE_URL='https://mnad-defense.duckdns.org/'
+export MODEL_DEFENSE_URL='https://mnad-defense.duckdns.org:8443/'
 ```
 
 | Что проверить в Telegram | Ожидается |
@@ -102,7 +102,7 @@ sh games/model_defense/compose.sh start game
 
 Этот шаг нужен, только если решили включить игру для студентов. Убедитесь, что на сервере уже развернута версия кода бота с поддержкой `MODEL_DEFENSE_URL`. Если развернута старая версия, сначала согласуйте выпуск кода бота и проверьте ее с отключенной игрой.
 
-В том же корневом `.env` задайте `MODEL_DEFENSE_URL=https://mnad-defense.duckdns.org/`. Другие настройки оставьте как есть. Из корня репозитория пересоздайте только контейнер **бота**. Обычный `restart` переменные контейнера не обновляет. При пересоздании бот кратковременно переподключится к Telegram. [Документация Docker Compose](https://docs.docker.com/reference/cli/docker/compose/restart/)
+В том же корневом `.env` задайте `MODEL_DEFENSE_URL=https://mnad-defense.duckdns.org:8443/`. Другие настройки оставьте как есть. Из корня репозитория пересоздайте только контейнер **бота**. Обычный `restart` переменные контейнера не обновляет. При пересоздании бот кратковременно переподключится к Telegram. [Документация Docker Compose](https://docs.docker.com/reference/cli/docker/compose/restart/)
 
 ```bash
 unset MODEL_DEFENSE_URL

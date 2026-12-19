@@ -9,7 +9,7 @@ services:
       MODEL_DEFENSE_EMAIL: ${MODEL_DEFENSE_EMAIL:?Set MODEL_DEFENSE_EMAIL in the repository root .env}
     ports:
       - '80:80'
-      - '443:443'
+      - '8443:443'
     volumes:
       - certificates:/etc/letsencrypt
 
