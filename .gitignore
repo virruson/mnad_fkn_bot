@@ -3,6 +3,7 @@ _remove/
 .env
 *.json
 !scripts/deadlines.json
+!games/ml_blitz/web/questions.json
 credentials.json
 *.xlsx
 volume_backup.tar.gz
